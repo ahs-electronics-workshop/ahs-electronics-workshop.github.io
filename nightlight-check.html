@@ -736,8 +736,22 @@ const Checker = (() => {
         out.push({ name: f.name, text: probs.map((p) => p[1]).join("; "), hint: f.hint || "" });
       }
     }
+    // pieces of one feature (e.g. both sides of a hole) become one line
+    const leftovers = [], byFeature = new Map();
     for (const b of leftoverDifferences(stuMesh, ref)) {
       if (flagged.has(b.feature)) continue;
+      const key = b.feature && b.feature + "|" + b.kind;
+      const seen = key && byFeature.get(key);
+      if (seen) {
+        seen.volume += b.volume;
+        seen.height = [Math.min(seen.height[0], b.height[0]), Math.max(seen.height[1], b.height[1])];
+        continue;
+      }
+      const copy = { ...b, height: [...b.height] };
+      if (key) byFeature.set(key, copy);
+      leftovers.push(copy);
+    }
+    for (const b of leftovers) {
       const what = b.kind === "missing" ? "missing material" : "extra material";
       out.push({ name: b.feature || "Somewhere else",
                  text: `about ${fmt(b.volume, 0)} mm^3 of ${what} between height ${fmt(b.height[0], 1)} and ${fmt(b.height[1], 1)} mm`,
