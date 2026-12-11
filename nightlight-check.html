@@ -49,6 +49,40 @@ ol li{margin:2px 0}
 .item .text{font-family:var(--mono);font-size:.86rem;margin-top:2px}
 .item .hint{font-size:.88rem;color:var(--ink-soft);margin-top:6px}
 .facts{font-family:var(--mono);font-size:.82rem;color:var(--ink-soft)}
+.drop .more{font-size:.82rem}
+/* several files at once: a table, one row per file */
+body.batch .wrap{max-width:1000px}
+.tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.tools label{font-size:.9rem;color:var(--ink-soft)}
+button,select{font:inherit;font-size:.9rem;color:var(--ink);background:var(--panel);
+  border:1px solid var(--rule);border-radius:6px;padding:6px 12px;cursor:pointer}
+button:hover,select:hover{border-color:var(--led)}
+button:disabled{opacity:.5;cursor:default;border-color:var(--rule)}
+.table{background:var(--panel);border:1px solid var(--rule);border-radius:8px;overflow:hidden}
+.results{width:100%;border-collapse:collapse;font-size:.9rem}
+.results th,.results td{text-align:left;vertical-align:top;padding:9px 12px;border-top:1px solid var(--rule)}
+.results thead th{border-top:0;font-family:var(--mono);font-size:.72rem;font-weight:600;
+  text-transform:uppercase;letter-spacing:.06em;color:var(--ink-soft)}
+.results td.file{width:28%;font-weight:600;overflow-wrap:anywhere}
+.results .folder{display:block;font-weight:400;font-size:.8rem;color:var(--ink-soft)}
+.results td.res{width:1%;white-space:nowrap}
+.tag{display:inline-block;font-family:var(--mono);font-size:.74rem;font-weight:700;
+  padding:1px 8px;border:1px solid currentColor;border-radius:999px}
+.tag.pass{color:var(--ok)} .tag.check{color:var(--no)} .tag.error{color:var(--led)} .tag.wait{color:var(--ink-soft);font-weight:400}
+.results ul{margin:0;padding-left:1.1em}
+.results li{margin:1px 0}
+.results li .t{font-family:var(--mono);font-size:.84rem}
+.results details{margin-top:6px;font-size:.85rem;color:var(--ink-soft)}
+.results summary{cursor:pointer}
+.results details p{margin:4px 0 0}
+.results .none{color:var(--ink-soft)}
+@media (max-width:600px){
+  .results thead{display:none}
+  .results tr{display:block;border-top:1px solid var(--rule);padding:6px 0}
+  .results tbody tr:first-child{border-top:0}
+  .results td{display:block;border:0;padding:3px 12px}
+  .results td.file,.results td.res{width:auto}
+}
 footer{font-size:.82rem;color:var(--ink-soft);border-top:1px solid var(--rule);padding-top:14px}
 </style>
 </head>
@@ -72,7 +106,8 @@ footer{font-size:.82rem;color:var(--ink-soft);border-top:1px solid var(--rule);p
     <label class="drop" id="drop">
       <strong>Drop your .stl file here</strong>
       <span>or click to choose a file</span>
-      <input type="file" id="file" accept=".stl">
+      <span class="more">Checking a whole class? Drop several files or a folder to get a table.</span>
+      <input type="file" id="file" accept=".stl" multiple>
     </label>
   </section>
 
@@ -753,7 +788,7 @@ const Checker = (() => {
     }
     for (const b of leftovers) {
       const what = b.kind === "missing" ? "missing material" : "extra material";
-      out.push({ name: b.feature || "Somewhere else",
+      out.push({ name: b.feature ? `Near the ${b.feature}` : "Somewhere else",
                  text: `about ${fmt(b.volume, 0)} mm^3 of ${what} between height ${fmt(b.height[0], 1)} and ${fmt(b.height[1], 1)} mm`,
                  hint: b.feature ? "" : "Look for a body or cut that is not in the handout steps." });
     }
@@ -803,26 +838,29 @@ function item(name, text, hint) {
          (hint ? `<div class="hint">${esc(hint)}</div>` : "") + `</div>`;
 }
 
+// The problems a student sees. Size and volume lines just repeat what the
+// feature list says, so they show only when no feature explains the difference.
+function problemList(r) {
+  const whole = r.featureProblems.length
+    ? r.problems.filter((p) => WHOLE_HINTS.some(([re]) => re.test(p)))
+    : r.problems;
+  return whole.map((p) => {
+    const h = WHOLE_HINTS.find(([re]) => re.test(p));
+    return { name: "Whole part", text: p, hint: h ? h[1] : "" };
+  }).concat(r.featureProblems);
+}
+
 function show(fileName, r) {
+  document.body.classList.remove("batch");
   const out = [];
   if (r.pass) {
     out.push(`<div class="verdict pass"><h3>Looks right</h3><p>${esc(fileName)} matches the correct base on every feature the checker knows about.</p></div>`);
   } else {
-    // size and volume lines just repeat what the feature list says, so show
-    // them only when no feature explains the difference
-    const whole = r.featureProblems.length
-      ? r.problems.filter((p) => WHOLE_HINTS.some(([re]) => re.test(p)))
-      : r.problems;
-    const n = r.featureProblems.length + whole.length;
+    const list = problemList(r);
+    const n = list.length;
     out.push(`<div class="verdict fix"><h3>${n === 1 ? "1 thing" : n + " things"} to check</h3>` +
              `<p>${esc(fileName)} is different from the correct base here. Sizes are in millimeters; heights are measured from the bottom of the base.</p></div>`);
-    const items = [];
-    for (const p of whole) {
-      const h = WHOLE_HINTS.find(([re]) => re.test(p));
-      items.push(item("Whole part", p, h ? h[1] : ""));
-    }
-    for (const p of r.featureProblems) items.push(item(p.name, p.text, p.hint));
-    out.push(`<div class="list">${items.join("")}</div>`);
+    out.push(`<div class="list">${list.map((p) => item(p.name, p.text, p.hint)).join("")}</div>`);
   }
   const m = r.metrics;
   const f = Checker.fmt;
@@ -832,8 +870,12 @@ function show(fileName, r) {
   $("result").hidden = false;
 }
 
+let current = null;  // the check in progress; a new drop replaces it
+
 function run(file) {
   if (!file) return;
+  const token = current = {};
+  document.body.classList.remove("batch");
   $("result").hidden = true;
   if (!/\.stl$/i.test(file.name)) {
     $("status").textContent = `${file.name} is not an .stl file. In Fusion, use Save As Mesh and choose STL.`;
@@ -843,6 +885,7 @@ function run(file) {
   file.arrayBuffer().then((buf) => {
     // let the "Checking" message paint before the work starts
     setTimeout(() => {
+      if (current !== token) return;
       try {
         const r = Checker.checkFile(buf, REFERENCE);
         $("status").textContent = "";
@@ -854,14 +897,185 @@ function run(file) {
   });
 }
 
-$("file").addEventListener("change", (e) => { run(e.target.files[0]); e.target.value = ""; });
+// ---------- several files at once: one table row per file ----------
+
+let rows = [];               // in file-name order, like check_stl.py
+let skipped = 0;             // dropped files that were not .stl
+let sortMode = "problems";
+const RANK = { error: 0, check: 1, pass: 2, busy: 3, wait: 3 };
+const TAGS = { pass: "PASS", check: "CHECK", error: "ERROR", busy: "checking…", wait: "waiting" };
+const isDone = (row) => row.state === "pass" || row.state === "check" || row.state === "error";
+
+// items are {file, path}; path includes the folder when a folder was dropped
+function start(items) {
+  // macOS leaves "._name.stl" files on shared drives; they are not real files
+  items = items.filter((x) => !x.file.name.startsWith("._"));
+  if (items.length <= 1) return run(items[0] && items[0].file);
+  const stl = items.filter((x) => /\.stl$/i.test(x.file.name));
+  if (stl.length <= 1) {
+    if (stl.length) return run(stl[0].file);
+    current = null;
+    document.body.classList.remove("batch");
+    $("result").hidden = true;
+    $("status").textContent = "None of those are .stl files. In Fusion, use Save As Mesh and choose STL.";
+    return;
+  }
+  runBatch(stl, items.length - stl.length);
+}
+
+async function runBatch(items, notStl) {
+  const token = current = {};
+  skipped = notStl;
+  rows = items
+    .sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true, sensitivity: "base" }))
+    .map((x, i) => ({ path: x.path, file: x.file, state: "wait", order: i }));
+  document.body.classList.add("batch");
+  $("result").innerHTML =
+    `<div id="bsum"></div>` +
+    `<div class="tools"><label for="order">Order</label>` +
+    `<select id="order"><option value="problems">Problems first</option><option value="name">File name</option></select>` +
+    `<button type="button" id="csv" disabled>Download CSV</button></div>` +
+    `<div class="table" id="btable"></div>`;
+  $("order").value = sortMode;
+  $("order").addEventListener("change", (e) => { sortMode = e.target.value; drawBatch(); });
+  $("csv").addEventListener("click", downloadCsv);
+  $("result").hidden = false;
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    row.state = "busy";
+    $("status").textContent = `Checking ${i + 1} of ${rows.length}: ${row.path}…`;
+    drawBatch();
+    await new Promise((res) => setTimeout(res, 30));  // let the page paint
+    if (current !== token) return;
+    try {
+      const buf = await row.file.arrayBuffer();
+      if (current !== token) return;
+      row.r = Checker.checkFile(buf, REFERENCE);
+      row.state = row.r.pass ? "pass" : "check";
+    } catch (e) {
+      row.state = "error";
+      row.error = e.message;
+    }
+  }
+  $("status").textContent = "";
+  drawBatch();
+}
+
+function drawBatch() {
+  const n = { pass: 0, check: 0, error: 0 };
+  for (const row of rows) if (isDone(row)) n[row.state]++;
+  const done = n.pass + n.check + n.error;
+  const finished = done === rows.length;
+
+  const notes = [];
+  if (n.check) notes.push(`${n.check} to check`);
+  if (n.error) notes.push(`${n.error} could not be read`);
+  if (skipped) notes.push(`${skipped} skipped (not .stl)`);
+  const cls = !finished ? "" : (n.check || n.error ? " fix" : " pass");
+  const head = finished ? `${n.pass} of ${rows.length} look right` : `Checked ${done} of ${rows.length} files`;
+  $("bsum").innerHTML = `<div class="verdict${cls}"><h3>${head}</h3><p>` +
+    (notes.length ? esc(notes.join(", ")) + ". " : "") +
+    `Sizes are in millimeters; heights are measured from the bottom of the base.</p></div>`;
+  $("csv").disabled = !finished;
+
+  // keep open hint boxes open when the table is redrawn
+  const open = new Set([...document.querySelectorAll("#btable details[open]")].map((d) => d.dataset.path));
+  const shown = rows.slice().sort((a, b) =>
+    sortMode === "problems" ? RANK[a.state] - RANK[b.state] || a.order - b.order : a.order - b.order);
+  $("btable").innerHTML = `<table class="results"><thead><tr><th>File</th><th>Result</th><th>Problems</th></tr></thead><tbody>` +
+    shown.map((row) => rowHtml(row, open.has(row.path))).join("") + `</tbody></table>`;
+}
+
+function rowHtml(row, isOpen) {
+  const cut = row.path.lastIndexOf("/");
+  const name = row.path.slice(cut + 1);
+  const folder = cut >= 0 ? row.path.slice(0, cut) : "";
+  let probs = "";
+  if (row.state === "pass") {
+    probs = `<span class="none">None</span>`;
+  } else if (row.state === "error") {
+    probs = `Could not read this file: ${esc(row.error)}`;
+  } else if (row.state === "check") {
+    const list = problemList(row.r);
+    probs = `<ul>` + list.map((p) => `<li><b>${esc(p.name)}</b>: <span class="t">${pretty(p.text)}</span></li>`).join("") + `</ul>`;
+    const hints = list.filter((p) => p.hint);
+    if (hints.length) {
+      probs += `<details data-path="${esc(row.path)}"${isOpen ? " open" : ""}><summary>Hints</summary>` +
+               hints.map((p) => `<p><b>${esc(p.name)}</b>: ${esc(p.hint)}</p>`).join("") + `</details>`;
+    }
+  }
+  return `<tr><td class="file">${esc(name)}${folder ? `<span class="folder">${esc(folder)}</span>` : ""}</td>` +
+         `<td class="res"><span class="tag ${row.state}">${TAGS[row.state]}</span></td><td>${probs}</td></tr>`;
+}
+
+// Same columns as check_stl.py --csv, so the two can be compared.
+function downloadCsv() {
+  const f = Checker.fmt;
+  const cell = (v) => { const s = String(v); return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const lines = [["file", "status", "size_mm", "volume_diff_pct", "pieces", "holes", "problems", "feature_problems"]];
+  for (const row of rows) {
+    if (row.state === "error") {
+      lines.push([row.path, "ERROR", "", "", "", "", `could not read file: ${row.error}`, ""]);
+    } else if (row.r) {
+      const m = row.r.metrics, e = m.extents;
+      lines.push([row.path, row.r.pass ? "PASS" : "CHECK", `${f(e[0])} x ${f(e[1])} x ${f(e[2])}`,
+                  Checker.fmtSigned(row.r.volumeDiffPct, 2), m.pieces, m.holes, row.r.problems.join("; "),
+                  row.r.featureProblems.map((p) => `${p.name}: ${p.text}`).join(" | ")]);
+    }
+  }
+  // the byte-order mark makes Excel read names with accents correctly
+  const text = "﻿" + lines.map((l) => l.map(cell).join(",")).join("\r\n") + "\r\n";
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "nightlight-check-results.csv";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// A dropped folder arrives as a folder entry, not as files: walk it.
+async function droppedFiles(dt) {
+  // both lists must be read now; the drop's data is gone after the first await
+  const plain = [...dt.files].map((f) => ({ file: f, path: f.name }));
+  const entries = [...(dt.items || [])].filter((it) => it.kind === "file")
+    .map((it) => (it.webkitGetAsEntry ? it.webkitGetAsEntry() : null));
+  if (!entries.length || entries.some((en) => !en)) return plain;
+  const out = [];
+  async function walk(entry, prefix) {
+    if (entry.isFile) {
+      const f = await new Promise((res, rej) => entry.file(res, rej));
+      out.push({ file: f, path: prefix + f.name });
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      for (;;) {
+        const batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+        if (!batch.length) break;
+        for (const en of batch) await walk(en, prefix + entry.name + "/");
+      }
+    }
+  }
+  try {
+    for (const en of entries) await walk(en, "");
+  } catch (e) {
+    return plain;
+  }
+  return out;
+}
+
+$("file").addEventListener("change", (e) => {
+  start([...e.target.files].map((f) => ({ file: f, path: f.name })));
+  e.target.value = "";
+});
 const drop = $("drop");
 drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
 drop.addEventListener("dragleave", () => drop.classList.remove("over"));
 drop.addEventListener("drop", (e) => {
   e.preventDefault();
   drop.classList.remove("over");
-  run(e.dataTransfer.files[0]);
+  droppedFiles(e.dataTransfer).then(start);
 });
 </script>
 </body>
